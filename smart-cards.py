@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 
 import argparse
+import os.path
 import random
 import sqlite3
 
 
-DB_FILE = 'smart-cards.db'
-
-
 def parse_args():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--db', required=True)
     subparsers = parser.add_subparsers()
 
     parser_init = subparsers.add_parser('init')
@@ -24,11 +23,16 @@ def parse_args():
     parser_check = subparsers.add_parser('check')
     parser_check.set_defaults(command=check)
 
-    return parser.parse_args()
+    result = parser.parse_args()
+    if result.command != init and not os.path.isfile(result.db):
+        print(f'Database file "{result.db}" does not exists.')
+        exit(1)
+
+    return result
 
 
 def init(args):
-    connection = sqlite3.connect(DB_FILE)
+    connection = sqlite3.connect(args.db)
     cursor = connection.cursor()
     cursor.execute(
         'CREATE TABLE words ('
@@ -66,7 +70,7 @@ def add_word(connection, word, translation):
 def add_words(args):
     print('Press ctrl+c to exit.')
 
-    connection = sqlite3.connect(DB_FILE)
+    connection = sqlite3.connect(args.db)
 
     while (True):
         word = ask("Word: ", handle_ctrl_d=False)
@@ -130,7 +134,7 @@ def update_stat(cursor, word_id, is_correct):
 def check(args):
     print('Press ctrl+d if yo don\'t remember the answer and ctrl+c to exit.')
     while (True):
-        connection = sqlite3.connect(DB_FILE)
+        connection = sqlite3.connect(args.db)
         cursor = connection.cursor()
         words_stat = get_words_stat(cursor)
         word_info = choose_word(words_stat)
