@@ -17,6 +17,10 @@ def parse_args():
     parser_add_words = subparsers.add_parser('add-words')
     parser_add_words.set_defaults(command=add_words)
 
+    parser_correct_word = subparsers.add_parser('correct-word')
+    parser_correct_word.add_argument('word')
+    parser_correct_word.set_defaults(command=correct_word)
+
     # TODO: Remove word, update/correct word, list words, list wrords by prefix/template
     # TODO: Do not propse words that was checked recently.
 
@@ -62,6 +66,33 @@ def add_word(connection, word, translation):
     cursor.execute(
         'INSERT INTO words (word, translation) VALUES (:word, :translation)',
         { 'word': word, 'translation': translation }
+    )
+
+    connection.commit()
+
+
+def correct_word(args):
+    print('Press ctrl+c to exit.')
+
+    connection = sqlite3.connect(args.db)
+    cursor = connection.cursor()
+    cursor.execute(
+        'SELECT word_id, word, translation FROM words WHERE word = :word',
+        { 'word': args.word }
+    )
+    fetched = cursor.fetchone()
+    if (not fetched):
+        print(f'Word "{args.word}" is not present in the DB.')
+        return
+
+    print(f'Was: {fetched[1]} - {fetched[2]}')
+    word = ask("Word: ", handle_ctrl_d=False)
+    translation = ask("Translation: ", handle_ctrl_d=False)
+
+    cursor.execute(
+        'UPDATE words SET word = :word, translation = :translation '
+        'WHERE word_id = :word_id',
+        { 'word': word, 'translation': translation, 'word_id': fetched[0] }
     )
 
     connection.commit()
