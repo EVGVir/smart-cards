@@ -21,11 +21,11 @@ def parse_args():
     parser_correct_word.add_argument('word')
     parser_correct_word.set_defaults(command=correct_word)
 
-    # TODO: Remove word, update/correct word, list words, list wrords by prefix/template
-    # TODO: Do not propse words that was checked recently.
+    # TODO: Remove word, list words, list wrords by prefix/template
+    # TODO: Do not propose words that was checked recently.
 
-    parser_check = subparsers.add_parser('check')
-    parser_check.set_defaults(command=check)
+    parser_learn = subparsers.add_parser('learn')
+    parser_learn.set_defaults(command=learn)
 
     result = parser.parse_args()
     if result.command != init and not os.path.isfile(result.db):
@@ -162,7 +162,7 @@ def update_stat(cursor, word_id, is_correct):
     )
 
 
-def check(args):
+def learn(args):
     print('Press ctrl+d if yo don\'t remember the answer and ctrl+c to exit.')
     while (True):
         connection = sqlite3.connect(args.db)
