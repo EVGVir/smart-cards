@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+
+import argparse
+import random
+import sqlite3
+
+
+DB_FILE = 'smart-cards.db'
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers()
+
+    parser_init = subparsers.add_parser('init')
+    parser_init.set_defaults(command=init)
+
+    parser_add_words = subparsers.add_parser('add-words')
+    parser_add_words.set_defaults(command=add_words)
+
+    # TODO: Remove word, update/correct word, list words, list wrords by prefix/template
+    # TODO: Do not propse words that was checked recently.
+
+    parser_check = subparsers.add_parser('check')
+    parser_check.set_defaults(command=check)
+
+    return parser.parse_args()
+
+
+def init(args):
+    connection = sqlite3.connect(DB_FILE)
+    cursor = connection.cursor()
+    cursor.execute(
+        'CREATE TABLE words ('
+        '  word_id INTEGER PRIMARY KEY AUTOINCREMENT,'
+        '  word,'
+        '  translation'
+        ')'
+    )
+    cursor.execute(
+        'CREATE TABLE stats (word_id, is_correct, datetime)'
+    )
+    connection.commit()
+
+
+def add_word(connection, word, translation):
+    cursor = connection.cursor()
+
+    cursor.execute(
+        'SELECT word, translation FROM words WHERE word = :word',
+        { 'word': word }
+    )
+    fetched = cursor.fetchone()
+    if (fetched):
+        print(f'Word "{fetched[0]}": "{fetched[1]}" is already present in the DB.')
+        return
+
+    cursor.execute(
+        'INSERT INTO words (word, translation) VALUES (:word, :translation)',
+        { 'word': word, 'translation': translation }
+    )
+
+    connection.commit()
+
+
+def add_words(args):
+    connection = sqlite3.connect(DB_FILE)
+
+    while (True):
+        word = ask("Word: ")
+        translation = ask("Translation: ")
+        add_word(connection, word, translation)
+
+
+def get_words_stat(cursor):
+    cursor.execute(
+        'SELECT'
+        '  word_id,'
+        '  word,'
+        '  translation,'
+        '  COALESCE(SUM(is_correct = TRUE), 0) AS correct,'
+        '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong '
+        'FROM words '
+        'LEFT JOIN stats USING(word_id) '
+        'GROUP BY word_id, word, translation;'
+    )
+    return [
+        {'word_id': row[0], 'word': row[1], 'translation': row[2], 'correct': row[3], 'wrong': row[4]}
+        for row in cursor.fetchall()
+    ]
+
+
+def choose_word(words_stat):
+    max_desirability = 0
+    result = None
+    for stat_ix, stat in enumerate(words_stat):
+        desirability = random.betavariate(stat['wrong'] + 1, stat['correct'] + 1)
+        if desirability > max_desirability:
+            max_desirability = desirability
+            result = words_stat[stat_ix]
+
+    result = result.copy()
+    del result['correct']
+    del result['wrong']
+    return result
+
+
+def ask(prompt):
+    result = None
+    while not result:
+        result = input(prompt)
+    return result
+
+
+def update_stat(cursor, word_id, is_correct):
+    cursor.execute(
+        'INSERT INTO stats VALUES (:word_id, :is_correct, DATETIME("now"))',
+        {'word_id': word_id, 'is_correct': is_correct}
+    )
+
+
+def check(args):
+    while (True):
+        connection = sqlite3.connect(DB_FILE)
+        cursor = connection.cursor()
+        words_stat = get_words_stat(cursor)
+        word_info = choose_word(words_stat)
+        answer = ask(f'{word_info["word"]}: ')
+        if answer != word_info['translation']:
+            print(f'Correct answer: {word_info["translation"]}')
+        update_stat(cursor, word_info['word_id'], answer == word_info['translation'])
+        connection.commit()
+
+
+def main():
+    args = parse_args()
+    args.command(args)
+
+
+main()
