@@ -64,11 +64,13 @@ def add_word(connection, word, translation):
 
 
 def add_words(args):
+    print('Press ctrl+c to exit.')
+
     connection = sqlite3.connect(DB_FILE)
 
     while (True):
-        word = ask("Word: ")
-        translation = ask("Translation: ")
+        word = ask("Word: ", handle_ctrl_d=False)
+        translation = ask("Translation: ", handle_ctrl_d=False)
         add_word(connection, word, translation)
 
 
@@ -105,10 +107,16 @@ def choose_word(words_stat):
     return result
 
 
-def ask(prompt):
+def ask(prompt, handle_ctrl_d):
     result = None
     while not result:
-        result = input(prompt)
+        try:
+            result = input(prompt)
+        except KeyboardInterrupt:
+            exit(0)
+        except EOFError:
+            if handle_ctrl_d: return None
+
     return result
 
 
@@ -120,12 +128,13 @@ def update_stat(cursor, word_id, is_correct):
 
 
 def check(args):
+    print('Press ctrl+d if yo don\'t remember the answer and ctrl+c to exit.')
     while (True):
         connection = sqlite3.connect(DB_FILE)
         cursor = connection.cursor()
         words_stat = get_words_stat(cursor)
         word_info = choose_word(words_stat)
-        answer = ask(f'{word_info["word"]}: ')
+        answer = ask(f'{word_info["word"]}: ', handle_ctrl_d=True)
         if answer != word_info['translation']:
             print(f'Correct answer: {word_info["translation"]}')
         update_stat(cursor, word_info['word_id'], answer == word_info['translation'])
