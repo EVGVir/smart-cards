@@ -27,6 +27,9 @@ def parse_args():
     parser_learn = subparsers.add_parser('learn')
     parser_learn.set_defaults(command=learn)
 
+    parser_show_stat = subparsers.add_parser('show-stat')
+    parser_show_stat.set_defaults(command=show_stat)
+
     result = parser.parse_args()
     if result.command != init and not os.path.isfile(result.db):
         print(f'Database file "{result.db}" does not exists.')
@@ -174,6 +177,51 @@ def learn(args):
             print(f'Correct answer: {word_info["translation"]}')
         update_stat(cursor, word_info['word_id'], answer == word_info['translation'])
         connection.commit()
+
+
+def print_table(header, rows):
+    columns_num = len(header)
+    columns_width = list()
+    for column_ix in range(columns_num):
+        columns_width.append(
+            max(map(lambda row: len(str(row[column_ix])), rows))
+        )
+        columns_width[-1] = max(columns_width[-1], len(header[column_ix]))
+
+    def print_row(row):
+        line = '|'
+        for column_ix in range(columns_num):
+            line += f' {row[column_ix]:{columns_width[column_ix]}} |'
+        print(line)
+
+    print_row(header)
+    for row in rows:
+        print_row(row)
+
+
+def show_stat(args):
+    connection = sqlite3.connect(args.db)
+    cursor = connection.cursor()
+    cursor.execute('SELECT COUNT(1) FROM words UNION SELECT COUNT(1) FROM stats')
+    rows = cursor.fetchall()
+    print(f'Total words: {rows[0][0]}, total repetitions: {rows[1][0]}')
+    print()
+    print('Top hardest')
+    cursor.execute(
+        'SELECT '
+        '  word, '
+        '  translation, '
+        '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong, '
+        '  COUNT(1) as repetitions, '
+        '  CAST(COALESCE(SUM(is_correct = FALSE), 0) AS REAL) / COUNT(1) AS errors_rate '
+        'FROM words '
+        'LEFT JOIN stats USING(word_id) '
+        'GROUP BY word_id '
+        'ORDER BY errors_rate DESC '
+        'LIMIT 20'
+    )
+    rows = cursor.fetchall()
+    print_table(['Word', 'Translation', 'Errors', 'Repetitions'], rows)
 
 
 def main():
