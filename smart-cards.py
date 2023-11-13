@@ -25,6 +25,7 @@ def parse_args():
     # TODO: Do not propose words that was checked recently.
 
     parser_learn = subparsers.add_parser('learn')
+    parser_learn.add_argument('--stats_limit')
     parser_learn.set_defaults(command=learn)
 
     parser_show_stat = subparsers.add_parser('show-stat')
@@ -112,7 +113,7 @@ def add_words(args):
         add_word(connection, word, translation)
 
 
-def get_words_stat(cursor):
+def get_words_stat_without_limit(cursor):
     cursor.execute(
         'SELECT'
         '  word_id,'
@@ -128,6 +129,43 @@ def get_words_stat(cursor):
         {'word_id': row[0], 'word': row[1], 'translation': row[2], 'correct': row[3], 'wrong': row[4]}
         for row in cursor.fetchall()
     ]
+
+
+def get_most_recent_words_stat(cursor, stats_limit):
+    cursor.execute(
+        'WITH stats_partitioned_by_words AS ('
+        '  SELECT'
+        '    word_id,'
+        '    is_correct,'
+        '    ROW_NUMBER() OVER (PARTITION BY word_id ORDER BY datetime DESC) AS row_number'
+        '  FROM stats'
+        '),'
+        'recent_stats AS ('
+        '  SELECT word_id, is_correct'
+        '  FROM stats_partitioned_by_words'
+        '  WHERE row_number <= :stats_limit'
+        ')'
+        'SELECT'
+        '  word_id,'
+        '  word,'
+        '  translation,'
+        '  COALESCE(SUM(is_correct = TRUE), 0) AS correct,'
+        '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong '
+        'FROM words '
+        'LEFT JOIN recent_stats USING (word_id) '
+        'GROUP BY word_id, word, translation;',
+        { 'stats_limit': int(stats_limit) }
+    )
+    return [
+        {'word_id': row[0], 'word': row[1], 'translation': row[2], 'correct': row[3], 'wrong': row[4]}
+        for row in cursor.fetchall()
+    ]
+
+
+def get_words_stat(cursor, stats_limit):
+    if stats_limit is None:
+        return get_words_stat_without_limit(cursor)
+    return get_most_recent_words_stat(cursor, stats_limit)
 
 
 def choose_word(words_stat):
@@ -170,7 +208,7 @@ def learn(args):
     while (True):
         connection = sqlite3.connect(args.db)
         cursor = connection.cursor()
-        words_stat = get_words_stat(cursor)
+        words_stat = get_words_stat(cursor, args.stats_limit)
         word_info = choose_word(words_stat)
         answer = ask(f'{word_info["word"]}: ', handle_ctrl_d=True)
         if answer != word_info['translation']:
