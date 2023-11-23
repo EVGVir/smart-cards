@@ -22,10 +22,15 @@ def parse_args():
     parser_correct_word.set_defaults(command=correct_word)
 
     # TODO: Remove word, list words, list wrords by prefix/template
-    # TODO: Do not propose words that was checked recently.
 
     parser_learn = subparsers.add_parser('learn')
-    parser_learn.add_argument('--stats_limit')
+    parser_learn.add_argument('--stats-limit')
+    parser_learn.add_argument(
+        '--latest-learned-words-to-suppress',
+        help='Set the least priority for this number of latest learned words (default: %(default)s)',
+        type=int,
+        default=5
+    )
     parser_learn.set_defaults(command=learn)
 
     parser_show_stat = subparsers.add_parser('show-stat')
@@ -168,11 +173,15 @@ def get_words_stat(cursor, stats_limit):
     return get_most_recent_words_stat(cursor, stats_limit)
 
 
-def choose_word(words_stat):
+def choose_word(words_stat, latest_learned_words_ids):
     max_desirability = 0
     result = None
     for stat_ix, stat in enumerate(words_stat):
-        desirability = random.betavariate(stat['wrong'] + 1, stat['correct'] + 1)
+        desirability = (
+            random.betavariate(stat['wrong'] + 1, stat['correct'] + 1)
+            if stat['word_id'] not in latest_learned_words_ids
+            else 0
+        )
         if desirability > max_desirability:
             max_desirability = desirability
             result = words_stat[stat_ix]
@@ -203,13 +212,22 @@ def update_stat(cursor, word_id, is_correct):
     )
 
 
+def get_latest_learned_words_ids(cursor, number):
+    cursor.execute(
+        'SELECT word_id FROM stats ORDER BY datetime DESC LIMIT :number',
+        {'number': number}
+    )
+    return [row[0] for row in cursor.fetchall()]
+
+
 def learn(args):
     print('Press ctrl+d if yo don\'t remember the answer and ctrl+c to exit.')
     while (True):
         connection = sqlite3.connect(args.db)
         cursor = connection.cursor()
         words_stat = get_words_stat(cursor, args.stats_limit)
-        word_info = choose_word(words_stat)
+        latest_learned_words_ids = get_latest_learned_words_ids(cursor, args.latest_learned_words_to_suppress)
+        word_info = choose_word(words_stat, latest_learned_words_ids)
         answer = ask(f'{word_info["word"]}: ', handle_ctrl_d=True)
         if answer != word_info['translation']:
             print(f'Correct answer: {word_info["translation"]}')
