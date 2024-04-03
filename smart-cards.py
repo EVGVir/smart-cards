@@ -14,20 +14,20 @@ def parse_args():
     parser_init = subparsers.add_parser('init')
     parser_init.set_defaults(command=init)
 
-    parser_add_words = subparsers.add_parser('add-words')
-    parser_add_words.set_defaults(command=add_words)
+    parser_add_cards = subparsers.add_parser('add-cards')
+    parser_add_cards.set_defaults(command=add_cards)
 
-    parser_correct_word = subparsers.add_parser('correct-word')
-    parser_correct_word.add_argument('word')
-    parser_correct_word.set_defaults(command=correct_word)
+    parser_correct_card = subparsers.add_parser('correct-card')
+    parser_correct_card.add_argument('from_value')
+    parser_correct_card.set_defaults(command=correct_card)
 
     # TODO: Remove word, list words, list wrords by prefix/template
 
     parser_learn = subparsers.add_parser('learn')
     parser_learn.add_argument('--stats-limit')
     parser_learn.add_argument(
-        '--latest-learned-words-to-suppress',
-        help='Set the least priority for this number of latest learned words (default: %(default)s)',
+        '--latest-learned-cards-to-suppress',
+        help='Set the least priority for this number of latest learned cards (default: %(default)s)',
         type=int,
         default=5
     )
@@ -48,143 +48,143 @@ def init(args):
     connection = sqlite3.connect(args.db)
     cursor = connection.cursor()
     cursor.execute(
-        'CREATE TABLE words ('
-        '  word_id INTEGER PRIMARY KEY AUTOINCREMENT,'
-        '  word,'
-        '  translation'
+        'CREATE TABLE cards ('
+        '  card_id INTEGER PRIMARY KEY AUTOINCREMENT,'
+        '  from_value,'
+        '  to_value'
         ')'
     )
     cursor.execute(
-        'CREATE TABLE stats (word_id, is_correct, datetime)'
+        'CREATE TABLE stats (card_id, is_correct, datetime)'
     )
     connection.commit()
 
 
-def add_word(connection, word, translation):
+def add_card(connection, from_value, to_value):
     cursor = connection.cursor()
 
     cursor.execute(
-        'SELECT word, translation FROM words WHERE word = :word',
-        { 'word': word }
+        'SELECT from_value, to_value FROM cards WHERE from_value = :from_value',
+        { 'from_value': from_value }
     )
     fetched = cursor.fetchone()
     if (fetched):
-        print(f'Word "{fetched[0]}": "{fetched[1]}" is already present in the DB.')
+        print(f'Card "{fetched[0]}" -> "{fetched[1]}" is already present in the DB.')
         return
 
     cursor.execute(
-        'INSERT INTO words (word, translation) VALUES (:word, :translation)',
-        { 'word': word, 'translation': translation }
+        'INSERT INTO cards (from_value, to_value) VALUES (:from_value, :to_value)',
+        { 'from_value': from_value, 'to_value': to_value }
     )
 
     connection.commit()
 
 
-def correct_word(args):
+def correct_card(args):
     print('Press ctrl+c to exit.')
 
     connection = sqlite3.connect(args.db)
     cursor = connection.cursor()
     cursor.execute(
-        'SELECT word_id, word, translation FROM words WHERE word = :word',
-        { 'word': args.word }
+        'SELECT card_id, from_value, to_value FROM cards WHERE from_value = :from_value',
+        { 'from_value': args.from_value }
     )
     fetched = cursor.fetchone()
     if (not fetched):
-        print(f'Word "{args.word}" is not present in the DB.')
+        print(f'From value "{args.from_value}" is not present in the DB.')
         return
 
-    print(f'Was: {fetched[1]} - {fetched[2]}')
-    word = ask("Word: ", handle_ctrl_d=False)
-    translation = ask("Translation: ", handle_ctrl_d=False)
+    print(f'Was: {fetched[1]} -> {fetched[2]}')
+    from_value = ask("From: ", handle_ctrl_d=False)
+    to_value = ask("To: ", handle_ctrl_d=False)
 
     cursor.execute(
-        'UPDATE words SET word = :word, translation = :translation '
-        'WHERE word_id = :word_id',
-        { 'word': word, 'translation': translation, 'word_id': fetched[0] }
+        'UPDATE cards SET from_value = :from_value, to_value = :to_value '
+        'WHERE card_id = :card_id',
+        { 'from_value': from_value, 'to_value': to_value, 'card_id': fetched[0] }
     )
 
     connection.commit()
 
 
-def add_words(args):
+def add_cards(args):
     print('Press ctrl+c to exit.')
 
     connection = sqlite3.connect(args.db)
 
     while (True):
-        word = ask("Word: ", handle_ctrl_d=False)
-        translation = ask("Translation: ", handle_ctrl_d=False)
-        add_word(connection, word, translation)
+        from_value = ask("From: ", handle_ctrl_d=False)
+        to_value = ask("To: ", handle_ctrl_d=False)
+        add_card(connection, from_value, to_value)
 
 
-def get_words_stat_without_limit(cursor):
+def get_cards_stat_without_limit(cursor):
     cursor.execute(
         'SELECT'
-        '  word_id,'
-        '  word,'
-        '  translation,'
+        '  card_id,'
+        '  from_value,'
+        '  to_value,'
         '  COALESCE(SUM(is_correct = TRUE), 0) AS correct,'
         '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong '
-        'FROM words '
-        'LEFT JOIN stats USING(word_id) '
-        'GROUP BY word_id, word, translation;'
+        'FROM cards '
+        'LEFT JOIN stats USING(card_id) '
+        'GROUP BY card_id, from_value, to_value;'
     )
     return [
-        {'word_id': row[0], 'word': row[1], 'translation': row[2], 'correct': row[3], 'wrong': row[4]}
+        {'card_id': row[0], 'from_value': row[1], 'to_value': row[2], 'correct': row[3], 'wrong': row[4]}
         for row in cursor.fetchall()
     ]
 
 
-def get_most_recent_words_stat(cursor, stats_limit):
+def get_most_recent_cards_stat(cursor, stats_limit):
     cursor.execute(
-        'WITH stats_partitioned_by_words AS ('
+        'WITH stats_partitioned_by_cards AS ('
         '  SELECT'
-        '    word_id,'
+        '    card_id,'
         '    is_correct,'
-        '    ROW_NUMBER() OVER (PARTITION BY word_id ORDER BY datetime DESC) AS row_number'
+        '    ROW_NUMBER() OVER (PARTITION BY card_id ORDER BY datetime DESC) AS row_number'
         '  FROM stats'
         '),'
         'recent_stats AS ('
-        '  SELECT word_id, is_correct'
-        '  FROM stats_partitioned_by_words'
+        '  SELECT card_id, is_correct'
+        '  FROM stats_partitioned_by_cards'
         '  WHERE row_number <= :stats_limit'
         ')'
         'SELECT'
-        '  word_id,'
-        '  word,'
-        '  translation,'
+        '  card_id,'
+        '  from_value,'
+        '  to_value,'
         '  COALESCE(SUM(is_correct = TRUE), 0) AS correct,'
         '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong '
-        'FROM words '
-        'LEFT JOIN recent_stats USING (word_id) '
-        'GROUP BY word_id, word, translation;',
+        'FROM cards '
+        'LEFT JOIN recent_stats USING (card_id) '
+        'GROUP BY card_id, from_value, to_value;',
         { 'stats_limit': int(stats_limit) }
     )
     return [
-        {'word_id': row[0], 'word': row[1], 'translation': row[2], 'correct': row[3], 'wrong': row[4]}
+        {'card_id': row[0], 'from_value': row[1], 'to_value': row[2], 'correct': row[3], 'wrong': row[4]}
         for row in cursor.fetchall()
     ]
 
 
-def get_words_stat(cursor, stats_limit):
+def get_cards_stat(cursor, stats_limit):
     if stats_limit is None:
-        return get_words_stat_without_limit(cursor)
-    return get_most_recent_words_stat(cursor, stats_limit)
+        return get_cards_stat_without_limit(cursor)
+    return get_most_recent_cards_stat(cursor, stats_limit)
 
 
-def choose_word(words_stat, latest_learned_words_ids):
+def choose_card(cards_stat, latest_learned_cards_ids):
     max_desirability = 0
     result = None
-    for stat_ix, stat in enumerate(words_stat):
+    for stat_ix, stat in enumerate(cards_stat):
         desirability = (
             random.betavariate(stat['wrong'] + 1, stat['correct'] + 1)
-            if stat['word_id'] not in latest_learned_words_ids
+            if stat['card_id'] not in latest_learned_cards_ids
             else 0
         )
         if desirability > max_desirability:
             max_desirability = desirability
-            result = words_stat[stat_ix]
+            result = cards_stat[stat_ix]
 
     result = result.copy()
     del result['correct']
@@ -205,16 +205,16 @@ def ask(prompt, handle_ctrl_d):
     return result
 
 
-def update_stat(cursor, word_id, is_correct):
+def update_stat(cursor, card_id, is_correct):
     cursor.execute(
-        'INSERT INTO stats VALUES (:word_id, :is_correct, DATETIME("now"))',
-        {'word_id': word_id, 'is_correct': is_correct}
+        'INSERT INTO stats VALUES (:card_id, :is_correct, DATETIME("now"))',
+        {'card_id': card_id, 'is_correct': is_correct}
     )
 
 
-def get_latest_learned_words_ids(cursor, number):
+def get_latest_learned_cards_ids(cursor, number):
     cursor.execute(
-        'SELECT word_id FROM stats ORDER BY datetime DESC LIMIT :number',
+        'SELECT card_id FROM stats ORDER BY datetime DESC LIMIT :number',
         {'number': number}
     )
     return [row[0] for row in cursor.fetchall()]
@@ -225,13 +225,13 @@ def learn(args):
     while (True):
         connection = sqlite3.connect(args.db)
         cursor = connection.cursor()
-        words_stat = get_words_stat(cursor, args.stats_limit)
-        latest_learned_words_ids = get_latest_learned_words_ids(cursor, args.latest_learned_words_to_suppress)
-        word_info = choose_word(words_stat, latest_learned_words_ids)
-        answer = ask(f'{word_info["word"]}: ', handle_ctrl_d=True)
-        if answer != word_info['translation']:
-            print(f'Correct answer: {word_info["translation"]}')
-        update_stat(cursor, word_info['word_id'], answer == word_info['translation'])
+        cards_stat = get_cards_stat(cursor, args.stats_limit)
+        latest_learned_cards_ids = get_latest_learned_cards_ids(cursor, args.latest_learned_cards_to_suppress)
+        card_info = choose_card(cards_stat, latest_learned_cards_ids)
+        answer = ask(f'{card_info["from_value"]}: ', handle_ctrl_d=True)
+        if answer != card_info['to_value']:
+            print(f'Correct answer: {card_info["to_value"]}')
+        update_stat(cursor, card_info['card_id'], answer == card_info['to_value'])
         connection.commit()
 
 
@@ -258,26 +258,26 @@ def print_table(header, rows):
 def show_stat(args):
     connection = sqlite3.connect(args.db)
     cursor = connection.cursor()
-    cursor.execute('SELECT COUNT(1) FROM words UNION SELECT COUNT(1) FROM stats')
+    cursor.execute('SELECT COUNT(1) FROM cards UNION SELECT COUNT(1) FROM stats')
     rows = cursor.fetchall()
-    print(f'Total words: {rows[0][0]}, total repetitions: {rows[1][0]}')
+    print(f'Total cards: {rows[0][0]}, total repetitions: {rows[1][0]}')
     print()
     print('Top hardest')
     cursor.execute(
         'SELECT '
-        '  word, '
-        '  translation, '
+        '  from_value, '
+        '  to_value, '
         '  COALESCE(SUM(is_correct = FALSE), 0) AS wrong, '
         '  COUNT(1) as repetitions, '
         '  CAST(COALESCE(SUM(is_correct = FALSE), 0) AS REAL) / COUNT(1) AS errors_rate '
-        'FROM words '
-        'LEFT JOIN stats USING(word_id) '
-        'GROUP BY word_id '
+        'FROM cards '
+        'LEFT JOIN stats USING(card_id) '
+        'GROUP BY card_id '
         'ORDER BY errors_rate DESC '
         'LIMIT 20'
     )
     rows = cursor.fetchall()
-    print_table(['Word', 'Translation', 'Errors', 'Repetitions'], rows)
+    print_table(['From', 'To', 'Errors', 'Repetitions'], rows)
 
 
 def main():
